@@ -59,7 +59,8 @@ CONFIG_ANDROID_BINDERFS=y|binderfs; Android mounts its binder devices from it in
 CONFIG_DMABUF_HEAPS=y|DMA-BUF heaps framework; gates the system heap below
 CONFIG_DMABUF_HEAPS_SYSTEM=y|system DMA-BUF heap (/dev/dma_heap/system); Android graphics buffers are allocated from it
 CONFIG_PSI=y|pressure stall information (/proc/pressure); Android lmkd and systemd-oomd read memory pressure from it
-CONFIG_XFS_FS=y|xfs; a disk too large for ext4 to format in reasonable time is formatted xfs'
+CONFIG_XFS_FS=y|xfs; a disk too large for ext4 to format in reasonable time is formatted xfs
+CONFIG_POSIX_MQUEUE=y|POSIX message queues; a container runtime mounts /dev/mqueue from it, so every docker run fails without it'
 
 fail=0
 for cfg in "$@"; do
