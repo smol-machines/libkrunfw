@@ -204,8 +204,8 @@ diff --git a/net/ipv4/inet_connection_sock.c b/net/ipv4/inet_connection_sock.c
  	}
  
  	inet_sk_set_state(sk, TCP_CLOSE);
-@@ -1549,6 +1554,8 @@
- 		}
+@@ -1581,6 +1586,8 @@
+ 		req = next;
  	}
  	WARN_ON_ONCE(sk->sk_ack_backlog);
 +	if (sk->sk_protocol == IPPROTO_TCP)
