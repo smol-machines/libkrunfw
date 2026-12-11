@@ -1,0 +1,118 @@
+smolvm: report names gone from a directory the host could not name
+
+When the host loses its own file notifications it can tell that a
+directory changed but not what left it. Given the recheck bit on such a
+directory, ask the server about every name cached under it and fire a
+delete for each one it no longer has.
+
+---
+--- a/fs/notify/smolvm_inject.c
++++ b/fs/notify/smolvm_inject.c
+@@ -39,6 +39,76 @@
+ /* Bound a single request: an FS_* mask in hex plus one absolute path. */
+ #define SMOLVM_FSNOTIFY_MAX (PATH_MAX + 32)
+ 
++/*
++ * Not an fsnotify bit: set by the host on a directory whose listing changed
++ * where it could not name what left, because the host's own notifications
++ * were lost. The guest can: it checks each name it holds under the directory
++ * with the server and reports those that are gone.
++ */
++#define SMOLVM_FSNOTIFY_RECHECK 0x80000000u
++
++#if IS_ENABLED(CONFIG_FUSE_FS)
++/*
++ * Ask the server about every name cached under @dir and report a delete for
++ * each one it no longer has. Only the names this guest holds are checked, so
++ * the cost follows what the guest has looked at, not the directory's size.
++ */
++static void smolvm_fsnotify_recheck(struct dentry *dir)
++{
++	struct dentry *child, **held;
++	unsigned int count = 0, n = 0, i;
++
++	spin_lock(&dir->d_lock);
++	hlist_for_each_entry(child, &dir->d_children, d_sib)
++		count++;
++	spin_unlock(&dir->d_lock);
++	if (!count)
++		return;
++	held = kvmalloc_array(count, sizeof(*held), GFP_KERNEL);
++	if (!held)
++		return;
++	spin_lock(&dir->d_lock);
++	hlist_for_each_entry(child, &dir->d_children, d_sib) {
++		if (n == count)
++			break;
++		spin_lock_nested(&child->d_lock, DENTRY_D_LOCK_NESTED);
++		if (d_really_is_positive(child) && !d_unhashed(child)) {
++			dget_dlock(child);
++			held[n++] = child;
++		}
++		spin_unlock(&child->d_lock);
++	}
++	spin_unlock(&dir->d_lock);
++
++	for (i = 0; i < n; i++) {
++		struct name_snapshot name;
++		struct qstr qname;
++		struct dentry *now;
++		bool gone;
++
++		child = held[i];
++		take_dentry_name_snapshot(&name, child);
++		qname = name.name;
++		/* Expire the cached name so the lookup asks the server. */
++		fuse_invalidate_entry_cache(child);
++		now = lookup_noperm_unlocked(&qname, dir);
++		if (IS_ERR(now)) {
++			gone = PTR_ERR(now) == -ENOENT;
++		} else {
++			gone = d_really_is_negative(now);
++			dput(now);
++		}
++		if (gone)
++			fsnotify_name(FS_DELETE | (d_is_dir(child) ? FS_ISDIR : 0),
++				      child, FSNOTIFY_EVENT_DENTRY, d_inode(dir),
++				      &name.name, 0);
++		release_dentry_name_snapshot(&name);
++		dput(child);
++	}
++	kvfree(held);
++}
++#endif
++
+ /*
+  * The path does not resolve: the guest may hold a cached absence (a negative
+  * dentry the server told it to keep) for a name the host has since created.
+@@ -91,6 +161,7 @@ static ssize_t smolvm_fsnotify_write(struct file *file, const char __user *ubuf,
+ 	struct dentry *parent = NULL;
+ 	struct name_snapshot name;
+ 	u32 mask;
++	bool recheck;
+ 	int ret;
+ 
+ 	if (count == 0 || count >= SMOLVM_FSNOTIFY_MAX)
+@@ -122,6 +193,8 @@ static ssize_t smolvm_fsnotify_write(struct file *file, const char __user *ubuf,
+ 		ret = -EINVAL;
+ 		goto out;
+ 	}
++	recheck = mask & SMOLVM_FSNOTIFY_RECHECK;
++	mask &= ~SMOLVM_FSNOTIFY_RECHECK;
+ 
+ 	ret = kern_path(pathstr, LOOKUP_FOLLOW, &path);
+ 	if (ret == -ENOENT) {
+@@ -144,8 +217,12 @@ static ssize_t smolvm_fsnotify_write(struct file *file, const char __user *ubuf,
+ 		take_dentry_name_snapshot(&name, path.dentry);
+ 	}
+ #if IS_ENABLED(CONFIG_FUSE_FS)
+-	if (path.dentry->d_sb->s_magic == FUSE_SUPER_MAGIC)
++	if (path.dentry->d_sb->s_magic == FUSE_SUPER_MAGIC) {
+ 		fuse_invalidate_entry_cache(path.dentry);
++		/* Deletes first: a watcher woken by the directory event sees them. */
++		if (recheck && d_is_dir(path.dentry))
++			smolvm_fsnotify_recheck(path.dentry);
++	}
+ #endif
+ 	/*
+ 	 * An inode event must go through the child/parent path. Passing MODIFY

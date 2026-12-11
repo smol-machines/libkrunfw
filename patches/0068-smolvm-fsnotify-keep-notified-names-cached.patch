@@ -1,0 +1,32 @@
+smolvm: keep a name cached after a host notice
+
+A host notice expires the name in the guest so the next open asks the
+server. FUSE frees an expired name on its last put, so the guest forgot
+the name as soon as the notice was handled, and a later delete of it
+found nothing to report: a watcher saw a file created and never saw it
+go. Look the name up again right away; that keeps it cached and still
+resolves a replaced inode.
+
+---
+--- a/fs/notify/smolvm_inject.c
++++ b/fs/notify/smolvm_inject.c
+@@ -219,6 +219,19 @@ static ssize_t smolvm_fsnotify_write(struct file *file, const char __user *ubuf,
+ #if IS_ENABLED(CONFIG_FUSE_FS)
+ 	if (path.dentry->d_sb->s_magic == FUSE_SUPER_MAGIC) {
+ 		fuse_invalidate_entry_cache(path.dentry);
++		/*
++		 * Look the name up again now. FUSE frees an expired name on its
++		 * last put, so leaving it expired would drop it as soon as this
++		 * write is done, and a later delete of the name would find
++		 * nothing to report. The lookup also resolves a replaced inode.
++		 */
++		if (parent) {
++			struct qstr qname = name.name;
++			struct dentry *fresh = lookup_noperm_unlocked(&qname, parent);
++
++			if (!IS_ERR(fresh))
++				dput(fresh);
++		}
+ 		/* Deletes first: a watcher woken by the directory event sees them. */
+ 		if (recheck && d_is_dir(path.dentry))
+ 			smolvm_fsnotify_recheck(path.dentry);
