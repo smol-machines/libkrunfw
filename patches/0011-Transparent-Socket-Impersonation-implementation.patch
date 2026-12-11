@@ -200,7 +200,7 @@ index 000000000..608a68265
 +	vm_addr.svm_port = VMADDR_PORT_ANY;
 +	vm_addr.svm_cid = VMADDR_CID_ANY;
 +
-+	err = kernel_bind(*csocket, (struct sockaddr_unsized *)&vm_addr,
++	err = kernel_bind(*csocket, (struct sockaddr *)&vm_addr,
 +			  sizeof(struct sockaddr_vm));
 +	if (err) {
 +		pr_debug("%s: error binding port\n", __func__);
@@ -309,7 +309,7 @@ index 000000000..608a68265
 +	return 0;
 +}
 +
-+static int tsi_bind(struct socket *sock, struct sockaddr_unsized *addr,
++static int tsi_bind(struct socket *sock, struct sockaddr *addr,
 +		    int addr_len)
 +{
 +	struct sock *sk = sock->sk;
@@ -356,7 +356,7 @@ index 000000000..608a68265
 +	addr_vsock.svm_cid = VMADDR_CID_ANY;
 +	addr_vsock.svm_port = VMADDR_PORT_ANY;
 +
-+	err = vsocket->ops->bind(vsocket, (struct sockaddr_unsized *)&addr_vsock,
++	err = vsocket->ops->bind(vsocket, (struct sockaddr *)&addr_vsock,
 +				 sizeof(addr_vsock));
 +	if (err) {
 +		pr_debug("%s: error setting up vsock listener: %d\n", __func__,
@@ -387,7 +387,7 @@ index 000000000..608a68265
 +	vm_addr.svm_port = VMADDR_PORT_ANY;
 +	vm_addr.svm_cid = VMADDR_CID_ANY;
 +
-+	err = kernel_bind(vsocket, (struct sockaddr_unsized *)&vm_addr,
++	err = kernel_bind(vsocket, (struct sockaddr *)&vm_addr,
 +			  sizeof(struct sockaddr_vm));
 +	if (err) {
 +		pr_debug("%s: error binding port: %d\n", __func__, err);

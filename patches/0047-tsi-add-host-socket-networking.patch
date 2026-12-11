@@ -119,7 +119,7 @@ Signed-off-by: binsquare <hebinsquared@gmail.com>
 +						      sizeof(struct sockaddr_in6));
 +}
 +
- static int tsi_bind(struct socket *sock, struct sockaddr_unsized *addr,
+ static int tsi_bind(struct socket *sock, struct sockaddr *addr,
  		    int addr_len)
  {
 @@ -223,6 +309,11 @@
